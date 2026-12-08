@@ -200,8 +200,38 @@ body { background: var(--gray-light); }
 // (js/business.js).
 const LESSOR = BUSINESS;
 
-// Standard security deposit — same amount the Terms and Conditions page states.
-const DEPOSIT_AMOUNT = 200;
+// Security deposit actually recorded for this reservation: the amount entered
+// on the booking, or failing that the deposits collected against it. No
+// deposit selected = 0, and the agreement then says so instead of printing
+// a default amount.
+function depositFor(b) {
+  const set = Number(b.security_deposit);
+  if (set > 0) return set;
+  const collected = (b.deposits || []).reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+  return collected > 0 ? collected : 0;
+}
+
+// Rules text that mentions the deposit, reworded for a rental with none.
+const NO_DEPOSIT_TERMS = {
+  'Security Deposit': 'No security deposit is held for this rental. Renter remains responsible for all charges, fees and damages under this Agreement.',
+  'Accidents': 'If the Vehicle is involved in an accident at any point during the rental period, the Vehicle will be repossessed immediately.',
+  'Return Time / Payment': 'Return time and payment are due by 12:00 PM. Failure to return or pay on time may result in a late fee.',
+  'Travel': 'Travel within North Carolina and South Carolina is permitted. Travelling outside NC or SC carries a $200 travelling fee.',
+};
+
+// Terms and Conditions (page 2) wording adjusted to the recorded deposit.
+function termsHtml(deposit) {
+  let html = document.getElementById('ra-tc').innerHTML;
+  if (deposit > 0) {
+    return html.replace(/The deposit amount when renting is USD \$200\.00\./, () => `The deposit amount when renting is USD ${fmtExact(deposit)}.`);
+  }
+  return html
+    .replace(/The deposit amount when renting is USD \$200\.00\./, 'No security deposit is being held for this rental.')
+    .replace(/We cannot use the deposit on file to extend contracts\.\s*/, '')
+    .replace("the renter's deposit is forfeited and criminal charges", 'criminal charges')
+    .replace(/\s*The deposit will be lost automatically if the customer travels without letting us know\./, '')
+    .replace(/\s*Your deposit will be retained if this policy is violated\./, '');
+}
 
 // Starred notice printed above the Rules of the Agreement.
 const STARRED_NOTICE = ['Right to Refuse Service', 'Rental service may be refused to anyone when done in the best interest of the renting company or customer. Rates do not include gasoline.'];
@@ -306,6 +336,8 @@ function fmtPhone(p) {
 }
 
 function render(b, insurance) {
+  const deposit = depositFor(b);
+  const terms = deposit > 0 ? TERMS : TERMS.map(([h, t]) => [h, NO_DEPOSIT_TERMS[h] || t]);
   const days = b.pickup_scheduled_at && b.rental_end_at
     ? Math.round((new Date(b.rental_end_at) - new Date(b.pickup_scheduled_at)) / 86400000)
     : null;
@@ -360,7 +392,7 @@ function render(b, insurance) {
       <div class="ra-section__title">Charges${days > 0 ? ` — ${days} day${days === 1 ? '' : 's'}` : ''}</div>
       <div class="ra-money">
         ${money('Weekly Rate', b.weekly_rate ? fmtExact(b.weekly_rate) : blank)}
-        ${money('Security Deposit', fmtExact(DEPOSIT_AMOUNT))}
+        ${money('Security Deposit', deposit > 0 ? fmtExact(deposit) : 'None')}
         ${money('Total Charges', b.charge ? fmtExact(b.charge) : blank)}
       </div>
       <div class="ra-fees">Fees included: Highway + Sales Tax</div>
@@ -370,9 +402,9 @@ function render(b, insurance) {
 
     <div class="ra-section">
       <div class="ra-section__title">Rules of the Agreement</div>
-      <div class="ra-rules-note">Failure to comply may result in early return and loss of Deposit.</div>
+      <div class="ra-rules-note">Failure to comply may result in early return${deposit > 0 ? ' and loss of Deposit' : ''}.</div>
       <div class="ra-terms">
-        ${TERMS.map(([heading, text]) => `
+        ${terms.map(([heading, text]) => `
           <div class="ra-term"><div class="ra-term__body"><span class="ra-term__heading">${esc(heading)}.</span> ${esc(text)}</div></div>`).join('')}
       </div>
     </div>
@@ -404,7 +436,7 @@ function render(b, insurance) {
     <div class="ra-footer">Agreement #${esc(b.id)} · ${esc(LESSOR.name)} · Page 1 of 2 · Renter received a copy: ________</div>
   </div>
   <div class="ra-page ra-page--tc">
-    ${document.getElementById('ra-tc').innerHTML}
+    ${termsHtml(deposit)}
     <div class="ra-footer">Agreement #${esc(b.id)} · ${esc(LESSOR.name)} · Page 2 of 2 · Terms and Conditions</div>
   </div>`;
 }
