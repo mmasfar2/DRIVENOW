@@ -133,13 +133,17 @@ function computeVehicleDays(from, to) {
         endRaw = scheduled > todayStr ? scheduled : todayStr;
       }
       const end = new Date(endRaw);
-      // Entirely outside the range — clipping both ends would otherwise
-      // collapse it onto the range's first/last day and count it as 1 day.
-      if (end < rangeStart || start > rangeEnd) continue;
-      const s = clip(start, rangeStart, rangeEnd);
-      const e = clip(end, rangeStart, rangeEnd);
-      if (e >= s) {
-        const days = dayDiff(s, e) + 1;
+      // A rental covers the nights from pickup up to, but not including, its
+      // return day — the same way billing, the rental agreement and revenue
+      // (getAccruedRevenueDays) count days. Counting the return day as well
+      // made every rental one day too long (Dec 17 → Dec 19 showed 3 days,
+      // not 2) and counted the handover day twice when a car went out again
+      // the day it came back. Clip to the range, then count the nights inside it.
+      const rangeEndExclusive = new Date(rangeEnd.getTime() + 86400000);
+      const s = start > rangeStart ? start : rangeStart;
+      const e = end < rangeEndExclusive ? end : rangeEndExclusive;
+      const days = dayDiff(s, e);
+      if (days > 0) {
         rentedDays += days;
         bookings.push({ ...a, end: endRaw, daysInRange: days });
       }
