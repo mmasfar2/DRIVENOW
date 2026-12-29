@@ -262,6 +262,9 @@ const REPORTS = {
             const name = new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
             return { key: `m_${m.key}`, label: name, type: 'money' };
           }),
+          // What was spent on the vehicle across the whole range, counting
+          // the same expenses the Expenses filter counts against Profit.
+          { key: 'total_expense', label: 'Total Expenses', type: 'money' },
           { key: 'total', label: `Total ${label}`, type: 'money' },
         ];
       }
@@ -288,11 +291,12 @@ const REPORTS = {
         for (const m of monthSegments(from, to)) {
           for (const r of this.run(m.from, m.to, { source: params.source, expenses: params.expenses })) {
             if (!byVehicle.has(r.vehicle_id)) {
-              byVehicle.set(r.vehicle_id, { vehicle_id: r.vehicle_id, vehicle: r.vehicle, license_plate: r.license_plate, total: 0 });
+              byVehicle.set(r.vehicle_id, { vehicle_id: r.vehicle_id, vehicle: r.vehicle, license_plate: r.license_plate, total: 0, total_expense: 0 });
             }
             const row = byVehicle.get(r.vehicle_id);
             row[`m_${m.key}`] = r[field];
             row.total = round2(row.total + r[field]);
+            row.total_expense = round2(row.total_expense + r.total_expense);
           }
         }
         return [...byVehicle.values()].sort((a, b) => b.total - a.total);
@@ -373,6 +377,9 @@ const REPORTS = {
         return {
           vehicle_id: v.id, vehicle: `${v.year} ${v.make} ${v.model}`, license_plate: v.license_plate || '—',
           bookings: entry ? entry.appIds.size : 0, revenue, expense, business_expense: businessExpense,
+          // Expenses counted under the current Expenses filter (vehicle,
+          // business, or both) — the amount subtracted from revenue for Profit.
+          total_expense: round2((expenses !== 'business' ? expense : 0) + (expenses !== 'vehicle' ? businessExpense : 0)),
           // Expenses filter: Business or Vehicle counts only that kind against Profit.
           profit: round2(revenue - (expenses !== 'business' ? expense : 0) - (expenses !== 'vehicle' ? businessExpense : 0)),
         };
